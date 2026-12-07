@@ -1,0 +1,90 @@
+{#- List card for the School dashboard. tools/school_dashboard.py fills in
+    SENSOR, ATTR, KIND (announcement/message), TITLEKEY and DIGEST_ONLY.
+    Each day is one HTML table (icon column + item), so wrapped titles stay
+    aligned. Tables end at a blank line in markdown, so rows contain none. -#}
+{%- from 'school_route.jinja' import school_route -%}
+{%- set items = state_attr('SENSOR', 'ATTR') or [] -%}
+{%- set icons = {'notify': 'mdi:bell-ring-outline', 'digest': 'mdi:newspaper-variant-outline', 'ignore': 'mdi:bell-off-outline'} -%}
+{%- set today = now().strftime('%Y-%m-%d') -%}
+{%- set yesterday = (now() - timedelta(days=1)).strftime('%Y-%m-%d') -%}
+{%- set week_ago = as_timestamp(today_at()) - 6 * 86400 -%}
+{%- set date_tail = '[ ,–-]*(?:on |by )?((?:mon|tues|wednes|thurs|fri|satur|sun)day)? *([0-9]{1,2})(?:st|nd|rd|th)? +(january|february|march|april|may|june|july|august|september|october|november|december)(?: +[0-9]{4})? *$' -%}
+{%- set signoff = '\n+(?:Kind|Best|Warm|Many)? ?regards,?[ \t]*\n+((?:[^\n]+\n?){1,2})$' -%}
+
+{%- macro day_name(when) -%}
+{%- set day = when | timestamp_custom('%Y-%m-%d') if when else '' -%}
+{{ 'Today' if day == today else 'Yesterday' if day == yesterday
+  else when | timestamp_custom('%A') if when >= week_ago
+  else when | timestamp_custom('%a %-d %B' ~ ('' if day[:4] == today[:4] else ' %Y')) if when
+  else 'Undated' }}
+{%- endmacro -%}
+
+{%- macro row(a, route, show_day) -%}
+{%- set kids = a.get('children') or [] -%}
+{%- set when = as_timestamp(a.date, 0) -%}
+{%- set quiet = route == 'ignore' -%}
+{#- Title: "REMINDER -" and a trailing date move into the detail line. -#}
+{%- set raw = (a.get('TITLEKEY') or '(no subject)') | trim -%}
+{%- set reminder = raw | regex_search('^reminder', ignorecase=True) -%}
+{%- set title = raw | regex_replace('^reminder[ :–-]*', '', ignorecase=True) -%}
+{%- set found = title | regex_findall(date_tail, ignorecase=True) -%}
+{%- set short = title | regex_replace(date_tail, '', ignorecase=True) | trim -%}
+{%- set on = '' -%}
+{%- if found and short -%}
+{%- set f = found[0] -%}
+{%- set on = ((f[0][:3] | capitalize ~ ' ') if f[0] else '') ~ f[1] ~ ' ' ~ f[2][:3] | capitalize -%}
+{%- set title = short -%}
+{%- endif -%}
+{%- set title = title[:1] | upper ~ title[1:] -%}
+{%- set time = when | timestamp_custom('%H:%M') | replace('00:00', '') if when else '' -%}
+{%- set meta = [((day_name(when) ~ ' ') if show_day else '') ~ time]
+  + ([kids[0]] if 'KIND' == 'announcement' and kids | count == 1 else [])
+  + (['Reminder'] if reminder else []) + ([on] if on else []) -%}
+{#- Body: drop the greeting and the regards sign-off (its signer becomes "From"). -#}
+{%- set body = (a.get('text') or a.get('preview') or '') | trim -%}
+{%- set body = body | regex_replace('^(Dear|Good (morning|afternoon|evening)|Hello|Hi)[ ,!][^\n]*\n+', '', ignorecase=True) -%}
+{%- set sign = body | regex_findall(signoff, ignorecase=True) -%}
+{%- if sign -%}{%- set body = body | regex_replace(signoff, '', ignorecase=True) -%}{%- endif -%}
+{%- set by = (sign[0] | trim | replace('\n', ', ')) if sign else a.sender -%}
+{%- set body = body | regex_replace('(https?://[^ <>"\n]+)', '<a href="\\g<1>" target="_blank">\\g<1></a>')
+  | regex_replace('\n{2,}', '<br><br>') | replace('\n', '<br>') -%}
+{%- set files = a.get('files') or [] -%}
+{%- set missing = (a.get('attachments') or []) | reject('in', files | map(attribute='name') | list) | list -%}
+<tr><td valign="top" width="32">{{ '<font color="grey">' if quiet }}<ha-icon icon="{{ icons[route] }}"></ha-icon>{{ '</font>' if quiet }}</td><td><details><summary>{{ '<font color="grey">' ~ title ~ '</font>' if quiet else '<b>' ~ title ~ '</b>' }}<br><font color="grey"><sub>{{ meta | reject('eq', '') | join(' · ') }}</sub></font></summary>{{ body }}
+{%- for f in files if f.get('image') %}<br><br><img src="{{ f.url }}" alt="{{ f.name }}" width="100%">{% endfor %}
+{%- for f in files if not f.get('image') %}<br><br><ha-icon icon="mdi:paperclip"></ha-icon> <a href="{{ f.url }}" target="_blank">{{ f.name }}</a>{% endfor %}
+{%- if missing %}<br><br><ha-icon icon="mdi:paperclip"></ha-icon> {{ missing | join(', ') }} (open in MCAS){% endif %}
+{%- if a.get('event_date') %}<br><br><ha-icon icon="mdi:calendar"></ha-icon> {{ as_timestamp(a.event_date, 0) | timestamp_custom('%A %-d %B') }}{% endif %}
+{%- if by %}<br><br><font color="grey"><sub>From {{ by }}</sub></font>{% endif %}<br>&nbsp;</details></td></tr>
+{%- endmacro -%}
+
+{%- set ns = namespace(day=None, main=0, other=[]) -%}
+{%- for a in items -%}
+{%- set route = school_route('KIND', a.get('TITLEKEY'), a.get('children') or [], DIGEST_ONLY) | trim -%}
+{%- if route == 'ignore' -%}
+{%- set ns.other = ns.other + [a] -%}
+{%- else -%}
+{%- set ns.main = ns.main + 1 -%}
+{%- set when = as_timestamp(a.date, 0) -%}
+{%- set day = when | timestamp_custom('%Y-%m-%d') if when else '' -%}
+{%- if day != ns.day -%}
+{{ '</table>\n\n' if ns.day is not none }}<h4>{{ day_name(when) }}</h4>
+
+<table width="100%">
+{% set ns.day = day -%}
+{%- endif -%}
+{{ row(a, route, false) }}
+{% endif -%}
+{%- endfor -%}
+{{ '</table>' if ns.day is not none }}
+{%- if ns.main == 0 -%}
+Nothing important right now.
+{%- endif -%}
+{%- if ns.other %}
+
+<table width="100%"><tr><td valign="top" width="32"><font color="grey"><ha-icon icon="mdi:bell-off-outline"></ha-icon></font></td><td><details><summary><font color="grey">Other announcements ({{ ns.other | count }})</font></summary><table width="100%">
+{%- for a in ns.other %}
+{{ row(a, 'ignore', true) }}
+{%- endfor %}
+</table></details></td></tr></table>
+{%- endif -%}
