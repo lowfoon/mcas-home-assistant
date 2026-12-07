@@ -158,15 +158,20 @@ class AttachmentCache:
                 attachment_id=cached.attachment_id,
                 filename=quote(cached.name),
             )
+            signed = async_sign_path(
+                self.hass,
+                path,
+                timedelta(hours=ATTACHMENT_LINK_LIFETIME_HOURS),
+                use_content_user=True,
+            )
+            # async_sign_path returns the path decoded (raw spaces); encode it
+            # again so the link works anywhere. The signature covers the
+            # decoded path, so it still matches.
+            signed_path, _, query = signed.partition("?")
             out.append(
                 {
                     "name": file_info.get("name") or cached.name,
-                    "url": async_sign_path(
-                        self.hass,
-                        path,
-                        timedelta(hours=ATTACHMENT_LINK_LIFETIME_HOURS),
-                        use_content_user=True,
-                    ),
+                    "url": quote(signed_path) + ("?" + query if query else ""),
                     "image": cached.content_type in IMAGE_TYPES,
                 }
             )

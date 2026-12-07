@@ -11,6 +11,7 @@ import pathlib
 import sys
 import types
 import unittest
+from urllib.parse import unquote
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -59,7 +60,8 @@ def _install_ha_stubs() -> None:
     module("homeassistant.components.http", HomeAssistantView=object)
     module(
         "homeassistant.components.http.auth",
-        async_sign_path=lambda hass, path, expiration, **kw: f"{path}?authSig=signed",
+        # Like Home Assistant's, this returns the path decoded.
+        async_sign_path=lambda hass, path, expiration, **kw: f"{unquote(path)}?authSig=signed",
     )
     module("homeassistant.helpers.http", KEY_HASS="hass")
     module("homeassistant")
