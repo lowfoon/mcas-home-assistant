@@ -14,17 +14,31 @@ import sys
 LIST_TEMPLATE = """{%- from 'school_route.jinja' import school_route -%}
 {%- set items = state_attr('SENSOR', 'ATTR') or [] -%}
 {%- set only = is_state('input_boolean.school_important_only', 'on') -%}
-{%- set ns = namespace(shown=0) -%}
+{%- set icons = {'notify': 'mdi:bell-ring-outline', 'digest': 'mdi:newspaper-variant-outline', 'ignore': 'mdi:bell-off-outline'} -%}
+{%- set today = now().strftime('%Y-%m-%d') -%}
+{%- set yesterday = (now() - timedelta(days=1)).strftime('%Y-%m-%d') -%}
+{%- set week_ago = as_timestamp(today_at()) - 6 * 86400 -%}
+{%- set ns = namespace(shown=0, day='') -%}
 {%- for a in items -%}
 {%- set kids = a.get('children') or [] -%}
 {%- set route = school_route('KIND', a.get('TITLEKEY'), kids, DIGEST_ONLY) | trim -%}
 {%- if not only or route == 'notify' -%}
 {%- set ns.shown = ns.shown + 1 -%}
 {%- set when = as_timestamp(a.date, 0) -%}
-{%- set badge = {'notify': '🔔', 'digest': '🗞️', 'ignore': '💤'}[route] -%}
+{%- set day = when | timestamp_custom('%Y-%m-%d') if when else '' -%}
+{%- if day != ns.day -%}
+{%- set ns.day = day %}
+<h4>{{ 'Today' if day == today else 'Yesterday' if day == yesterday
+  else when | timestamp_custom('%A') if when >= week_ago
+  else when | timestamp_custom('%a %-d %B' ~ ('' if day[:4] == today[:4] else ' %Y')) if when
+  else 'Undated' }}</h4>
+
+{% endif -%}
+{%- set quiet = route == 'ignore' -%}
+{%- set title = a.get('TITLEKEY') or '(no subject)' -%}
+{%- set meta = [when | timestamp_custom('%H:%M') if when else ''] + ([kids[0]] if 'KIND' == 'announcement' and kids | count == 1 else []) -%}
 <details>
-<summary>{{ badge }} <b>{{ a.get('TITLEKEY') or '(no subject)' }}</b>{{ ' <ha-icon icon="mdi:email-mark-as-unread"></ha-icon>' if not a.read }}<br>
-<small>{{ when | timestamp_custom('%a %-d %b, %H:%M') if when else '' }}{{ ' · ' ~ (kids[0] if kids | count == 1 else 'All') if 'KIND' == 'announcement' }}{{ ' · from ' ~ a.sender if a.sender }}</small></summary>
+<summary>{{ '<font color="grey">' if quiet }}<ha-icon icon="{{ icons[route] }}"></ha-icon> {{ title if quiet else '<b>' ~ title ~ '</b>' }}{{ '</font>' if quiet }} <font color="grey"><sub>{{ meta | reject('eq', '') | join(' · ') }}</sub></font></summary>
 
 {{ (a.get('text') or a.get('preview') or '') | replace('\\n', '  \\n') }}
 {%- set files = a.get('files') or [] -%}
@@ -34,17 +48,22 @@ LIST_TEMPLATE = """{%- from 'school_route.jinja' import school_route -%}
 {%- endfor %}
 {%- for f in files if not f.get('image') %}
 
-📎 <a href="{{ f.url }}" target="_blank">{{ f.name }}</a>
+<ha-icon icon="mdi:paperclip"></ha-icon> <a href="{{ f.url }}" target="_blank">{{ f.name }}</a>
 {%- endfor %}
 {%- set missing = (a.get('attachments') or []) | reject('in', files | map(attribute='name') | list) | list %}
 {%- if missing %}
 
-📎 {{ missing | join(', ') }} (open in MCAS)
+<ha-icon icon="mdi:paperclip"></ha-icon> {{ missing | join(', ') }} (open in MCAS)
 {%- endif %}
 {%- if a.get('event_date') %}
 
-📅 Event date: {{ as_timestamp(a.event_date, 0) | timestamp_custom('%a %-d %b') }}
+<ha-icon icon="mdi:calendar"></ha-icon> {{ as_timestamp(a.event_date, 0) | timestamp_custom('%A %-d %B') }}
 {%- endif %}
+{%- if a.sender %}
+
+<font color="grey"><sub>From {{ a.sender }}</sub></font>
+{%- endif %}
+<hr>
 </details>
 
 {% endif -%}
@@ -68,7 +87,11 @@ def list_card(sensor: str, attr: str, kind: str, title_key: str, digest_only: li
 def build(prefix: str, digest_only: list[str]) -> dict:
     legend = {
         "type": "markdown",
-        "content": "🔔 notifies · 🗞️ evening digest · 💤 no alert. Tap an item to read it.",
+        "content": (
+            '<font color="grey"><sub><ha-icon icon="mdi:bell-ring-outline"></ha-icon> notifies · '
+            '<ha-icon icon="mdi:newspaper-variant-outline"></ha-icon> evening digest · '
+            '<ha-icon icon="mdi:bell-off-outline"></ha-icon> no alert</sub></font>'
+        ),
     }
     toggle = {
         "type": "tile",
@@ -87,10 +110,7 @@ def build(prefix: str, digest_only: list[str]) -> dict:
                 "cards": [{
                     "type": "vertical-stack",
                     "cards": [
-                        {"type": "horizontal-stack", "cards": [
-                            toggle,
-                            {"type": "tile", "entity": f"{prefix}_unread_announcements", "name": "Unread"},
-                        ]},
+                        toggle,
                         legend,
                         list_card(f"{prefix}_unread_announcements", "announcements", "announcement", "title", digest_only),
                     ],
@@ -104,7 +124,6 @@ def build(prefix: str, digest_only: list[str]) -> dict:
                 "cards": [{
                     "type": "vertical-stack",
                     "cards": [
-                        {"type": "tile", "entity": f"{prefix}_unread_messages", "name": "Unread"},
                         list_card(f"{prefix}_unread_messages", "messages", "message", "subject", digest_only),
                     ],
                 }],

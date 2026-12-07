@@ -41,7 +41,7 @@ automation:
 
 For a filter that notifies only for what matters, batches the rest into an 18:30 digest and ignores fundraising and support-service notices, see [`examples/school_messages.yaml`](examples/school_messages.yaml). Copy it into your Home Assistant `packages/` folder, set your phone's notify action and adjust the patterns. `tools/export_inbox.py` exports your own announcements and `tools/route_rules.py` shows how the patterns would sort them.
 
-The rules themselves live in [`examples/custom_templates/school_route.jinja`](examples/custom_templates/school_route.jinja) (copy to your `custom_templates/` folder), so notifications and the dashboard agree. `tools/school_dashboard.py` builds a **School** dashboard that lists the latest announcements and messages, with tap-to-expand full text, who each is for, and an "Important only" switch; notification taps open it.
+The rules themselves live in [`examples/custom_templates/school_route.jinja`](examples/custom_templates/school_route.jinja) (copy to your `custom_templates/` folder), so notifications and the dashboard agree. `tools/school_dashboard.py` builds a **School** dashboard that lists the latest announcements and messages grouped by day, with no-alert items greyed out, tap-to-expand full text, who each is for, and an "Important only" switch; notification taps open it.
 
 ### Attachments
 
