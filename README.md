@@ -10,9 +10,9 @@ Each MCAS parent account gets an extra device, **"<school> messages"**, with fou
 
 | Sensor | State | Attributes |
 |---|---|---|
-| Unread messages | number of unread inbox messages | latest 5 messages (subject, sender, date, preview), `unread_ids` |
+| Unread messages | number of unread inbox messages | latest 20 messages (subject, sender, date, preview, full text), `unread_ids` |
 | Latest message | subject of the newest message | sender, date, read, full text |
-| Unread announcements | number of unread announcements | latest 5 announcements, `unread_ids` |
+| Unread announcements | number of unread announcements | latest 20 announcements (with full text and `children`), `unread_ids` |
 | Latest announcement | title of the newest announcement | sender, date, event date, attachment names, full text |
 
 It also fires an event for every new item, which is the easiest way to get a phone notification:
@@ -40,6 +40,8 @@ automation:
 ```
 
 For a filter that notifies only for what matters, batches the rest into an 18:30 digest and ignores fundraising and support-service notices, see [`examples/school_messages.yaml`](examples/school_messages.yaml). Copy it into your Home Assistant `packages/` folder, set your phone's notify action and adjust the patterns. `tools/export_inbox.py` exports your own announcements and `tools/route_rules.py` shows how the patterns would sort them.
+
+The rules themselves live in [`examples/custom_templates/school_route.jinja`](examples/custom_templates/school_route.jinja) (copy to your `custom_templates/` folder), so notifications and the dashboard agree. `tools/school_dashboard.py` builds a **School** dashboard that lists the latest announcements and messages, with tap-to-expand full text, who each is for, and an "Important only" switch; notification taps open it.
 
 Data is checked every 30 minutes, like the rest of the integration. Message text is excluded from the recorder (history database).
 

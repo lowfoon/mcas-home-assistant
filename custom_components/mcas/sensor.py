@@ -737,7 +737,9 @@ class MCASLatestBehaviourSensor(MCASSensorBase):
 
 # --- Inbox messages and announcements (added in this fork) -----------------
 
-_LIST_LIMIT = 5
+# The unread-count sensors carry the newest items in full so a dashboard can
+# show them; these attributes are excluded from the recorder.
+_LIST_LIMIT = 20
 _PREVIEW_CHARS = 300
 _TEXT_CHARS = 4000
 
@@ -746,6 +748,7 @@ def _summary(item: dict[str, Any]) -> dict[str, Any]:
     text = item.get("text") or ""
     out = {k: v for k, v in item.items() if k != "text"}
     out["preview"] = text[:_PREVIEW_CHARS] + ("…" if len(text) > _PREVIEW_CHARS else "")
+    out["text"] = text[:_TEXT_CHARS]
     return out
 
 
