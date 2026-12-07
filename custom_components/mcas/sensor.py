@@ -757,7 +757,7 @@ class MCASInboxSensorBase(CoordinatorEntity[MCASDataUpdateCoordinator], SensorEn
 
     _attr_has_entity_name = True
     # Message text can be long and personal; keep it out of the recorder.
-    _unrecorded_attributes = frozenset({"messages", "announcements", "text", "preview"})
+    _unrecorded_attributes = frozenset({"messages", "announcements", "text", "preview", "files"})
     _items_key = "messages"
 
     def __init__(
@@ -789,6 +789,13 @@ class MCASInboxSensorBase(CoordinatorEntity[MCASDataUpdateCoordinator], SensorEn
     def available(self) -> bool:
         return super().available and self.account_key in self.coordinator.data.get("accounts", {})
 
+    def _with_links(self, item: dict[str, Any]) -> dict[str, Any]:
+        """Replace an item's file list with signed links to the cached files."""
+        if "files" in item:
+            item = dict(item)
+            item["files"] = self.coordinator.attachments.links(item["files"])
+        return item
+
 
 class MCASUnreadCountSensor(MCASInboxSensorBase):
     _attr_native_unit_of_measurement = "unread"
@@ -802,7 +809,7 @@ class MCASUnreadCountSensor(MCASInboxSensorBase):
         items = self._items()
         return {
             "total": len(items),
-            self._items_key: [_summary(item) for item in items[:_LIST_LIMIT]],
+            self._items_key: [self._with_links(_summary(item)) for item in items[:_LIST_LIMIT]],
             "unread_ids": [item["id"] for item in items if not item.get("read")],
         }
 
@@ -828,7 +835,7 @@ class MCASLatestItemSensor(MCASInboxSensorBase):
             return {}
         attrs = {k: v for k, v in latest.items() if k != "text"}
         attrs["text"] = (latest.get("text") or "")[:_TEXT_CHARS]
-        return attrs
+        return self._with_links(attrs)
 
 
 class MCASUnreadMessagesSensor(MCASUnreadCountSensor):

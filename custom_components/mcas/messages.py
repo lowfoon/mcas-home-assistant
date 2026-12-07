@@ -76,15 +76,21 @@ def normalise_messages(payload: Any) -> list[dict[str, Any]]:
 def normalise_announcements(payload: Any) -> list[dict[str, Any]]:
     """Return school announcements, newest first.
 
-    Attachment file contents (base64 in Table1) are dropped; only file names
-    are kept.
+    Attachments are listed by name (``attachments``) and, where MCAS gives
+    an ID, as ``files`` entries ({"id", "name"}) for downloading.
     """
     attachments: dict[int, list[str]] = {}
+    files: dict[int, list[dict[str, Any]]] = {}
     for row in _rows(payload, "Table1"):
         announcement_id = _as_int(row.get("AnnouncementID"))
         name = row.get("FileName")
         if announcement_id is not None and name:
             attachments.setdefault(announcement_id, []).append(str(name))
+            attachment_id = _as_int(row.get("AnnouncementAttachmentID"))
+            if attachment_id is not None:
+                files.setdefault(announcement_id, []).append(
+                    {"id": attachment_id, "name": str(name)}
+                )
 
     announcements = []
     for row in _rows(payload):
@@ -105,6 +111,7 @@ def normalise_announcements(payload: Any) -> list[dict[str, Any]]:
                 "read": _as_bool(row.get("IsRead")),
                 "text": plain_text(row.get("Message")),
                 "attachments": attachments.get(announcement_id, []),
+                "files": files.get(announcement_id, []),
             }
         )
     announcements.sort(key=lambda item: (str(item["date"] or ""), item["id"]), reverse=True)

@@ -27,9 +27,19 @@ LIST_TEMPLATE = """{%- from 'school_route.jinja' import school_route -%}
 <small>{{ when | timestamp_custom('%a %-d %b, %H:%M') if when else '' }}{{ ' · ' ~ (kids[0] if kids | count == 1 else 'All') if 'KIND' == 'announcement' }}{{ ' · from ' ~ a.sender if a.sender }}</small></summary>
 
 {{ (a.get('text') or a.get('preview') or '') | replace('\\n', '  \\n') }}
-{%- if a.get('attachments') %}
+{%- set files = a.get('files') or [] -%}
+{%- for f in files if f.get('image') %}
 
-📎 {{ a.attachments | join(', ') }} (open in MCAS)
+<img src="{{ f.url }}" alt="{{ f.name }}" width="100%">
+{%- endfor %}
+{%- for f in files if not f.get('image') %}
+
+📎 <a href="{{ f.url }}" target="_blank">{{ f.name }}</a>
+{%- endfor %}
+{%- set missing = (a.get('attachments') or []) | reject('in', files | map(attribute='name') | list) | list %}
+{%- if missing %}
+
+📎 {{ missing | join(', ') }} (open in MCAS)
 {%- endif %}
 {%- if a.get('event_date') %}
 

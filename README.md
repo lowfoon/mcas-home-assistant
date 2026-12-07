@@ -43,6 +43,10 @@ For a filter that notifies only for what matters, batches the rest into an 18:30
 
 The rules themselves live in [`examples/custom_templates/school_route.jinja`](examples/custom_templates/school_route.jinja) (copy to your `custom_templates/` folder), so notifications and the dashboard agree. `tools/school_dashboard.py` builds a **School** dashboard that lists the latest announcements and messages, with tap-to-expand full text, who each is for, and an "Important only" switch; notification taps open it.
 
+### Attachments
+
+Attachments on the newest 20 announcements are downloaded once and kept in `<config>/.mcas_attachments/` (not the public `www` folder; older ones are removed). The announcement sensors list them under `files`, each with a short-lived signed link (valid 2 hours, refreshed every update) served by an authenticated Home Assistant view. PDFs and images open in the browser; other types download, sandboxed. The School dashboard shows images inline and links the rest.
+
 Data is checked every 30 minutes, like the rest of the integration. Message text is excluded from the recorder (history database).
 
 ## Upstream release notes

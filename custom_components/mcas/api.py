@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
 from dataclasses import dataclass
 from datetime import date
 from typing import Any
@@ -15,6 +17,8 @@ from aiohttp import ClientResponseError, ClientSession
 
 from .const import (
     ACADEMIC_CALENDAR_PATH,
+    ANNOUNCEMENT_FILE_PATH,
+    ANNOUNCEMENT_FILE_TYPE,
     ANNOUNCEMENTS_PATH,
     API_BASE,
     APPLICATION_ID,
@@ -494,3 +498,20 @@ class MCASClient:
             ANNOUNCEMENTS_PATH.format(user_id=user_id),
             json_body=",".join(student_ids),
         )
+
+    async def async_get_attachment(self, attachment_id: int) -> bytes:
+        """Download one announcement attachment.
+
+        The API returns the file as a base64 JSON string, as used by the
+        official web client.
+        """
+        data = await self._post(
+            ANNOUNCEMENT_FILE_PATH,
+            json_body={"ID": int(attachment_id), "Type": ANNOUNCEMENT_FILE_TYPE},
+        )
+        if not isinstance(data, str) or not data:
+            raise MCASApiError("MCAS attachment response was empty")
+        try:
+            return base64.b64decode(data, validate=False)
+        except (binascii.Error, ValueError) as err:
+            raise MCASApiError("MCAS attachment was not valid base64") from err
