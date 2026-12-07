@@ -18,7 +18,7 @@ Each MCAS parent account gets an extra device, **"<school> messages"**, with fou
 It also fires an event for every new item, which is the easiest way to get a phone notification:
 
 - `mcas_new_message`: `id`, `subject`, `sender`, `date`, `text`, `school_name`
-- `mcas_new_announcement`: `id`, `title`, `sender`, `date`, `event_date`, `attachments`, `text`, `school_name`
+- `mcas_new_announcement`: `id`, `title`, `sender`, `date`, `event_date`, `attachments`, `children` (first names of the children it was sent for), `text`, `school_name`
 
 On first install the existing messages are treated as already seen, so you are not flooded with old ones. The last-seen IDs are saved, so restarts don't repeat or skip events. Everything is still read-only: the integration never marks messages as read, replies or deletes.
 
@@ -38,6 +38,8 @@ automation:
           title: "{{ trigger.event.data.subject or trigger.event.data.title }}"
           message: "{{ trigger.event.data.text[:500] }}"
 ```
+
+For a filter that notifies only for what matters, batches the rest into an 18:30 digest and ignores fundraising and support-service notices, see [`examples/school_messages.yaml`](examples/school_messages.yaml). Copy it into your Home Assistant `packages/` folder, set your phone's notify action and adjust the patterns. `tools/export_inbox.py` exports your own announcements and `tools/route_rules.py` shows how the patterns would sort them.
 
 Data is checked every 30 minutes, like the rest of the integration. Message text is excluded from the recorder (history database).
 

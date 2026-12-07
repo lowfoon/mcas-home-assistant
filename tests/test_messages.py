@@ -181,6 +181,7 @@ class FakeClient:
         self.announcements = {"Table": [ANNOUNCEMENTS_PAYLOAD["Table"][0]], "Table1": []}
         self.announcement_calls = []
         self.fail_messages = False
+        self.per_child = None  # {student_id: {announcement ids}} or "fail"
 
     async def async_get_user_id(self):
         return "42"
@@ -192,6 +193,14 @@ class FakeClient:
 
     async def async_get_announcements(self, user_id, student_ids):
         self.announcement_calls.append((user_id, student_ids))
+        if self.per_child is not None and len(student_ids) == 1:
+            wanted = self.per_child.get(student_ids[0], set())
+            if wanted == "fail":
+                raise RuntimeError("boom")
+            return {
+                "Table": [r for r in self.announcements["Table"] if r["AnnouncementID"] in wanted],
+                "Table1": [],
+            }
         return self.announcements
 
 
@@ -210,8 +219,8 @@ class CoordinatorInboxTests(unittest.TestCase):
         self.hass = types.SimpleNamespace(bus=FakeBus())
         self.entry = types.SimpleNamespace(entry_id="entry1", data={}, options={})
         self.children = [
-            {"school_id": "9", "contact_id": "7", "student_id": "100", "school_name": "Example School"},
-            {"school_id": "9", "contact_id": "7", "student_id": "101", "school_name": "Example School"},
+            {"school_id": "9", "contact_id": "7", "student_id": "100", "school_name": "Example School", "name": "Alex Example"},
+            {"school_id": "9", "contact_id": "7", "student_id": "101", "school_name": "Example School", "name": "Sam Example"},
         ]
 
     def make(self):
@@ -227,7 +236,7 @@ class CoordinatorInboxTests(unittest.TestCase):
         coord = self.make()
         accounts, _ = self.run_inbox(coord)
         self.assertEqual(self.hass.bus.events, [])
-        self.assertEqual(self.client.announcement_calls, [("42", ["100", "101"])])
+        self.assertEqual(self.client.announcement_calls[0], ("42", ["100", "101"]))
         account = accounts["9:7"]
         self.assertEqual(account["school_name"], "Example School")
         self.assertEqual(len(account["messages"]), 1)
@@ -257,6 +266,21 @@ class CoordinatorInboxTests(unittest.TestCase):
         self.assertEqual(len(accounts["9:7"]["messages"]), 1)
         self.assertTrue(any("inbox messages" in w for w in warnings))
         self.assertEqual(self.hass.bus.events, [])
+
+    def test_announcements_tagged_with_children(self):
+        self.client.announcements = ANNOUNCEMENTS_PAYLOAD
+        self.client.per_child = {"100": {920}, "101": {920, 921}}
+        accounts, _ = self.run_inbox(self.make())
+        tags = {a["id"]: a["children"] for a in accounts["9:7"]["announcements"]}
+        self.assertEqual(tags, {920: ["Alex", "Sam"], 921: ["Sam"]})
+
+    def test_failed_child_lookup_falls_back_to_everyone(self):
+        self.client.announcements = ANNOUNCEMENTS_PAYLOAD
+        self.client.per_child = {"100": "fail", "101": {921}}
+        accounts, warnings = self.run_inbox(self.make())
+        tags = {a["id"]: a["children"] for a in accounts["9:7"]["announcements"]}
+        self.assertEqual(tags, {920: ["Alex", "Sam"], 921: ["Alex", "Sam"]})
+        self.assertTrue(any("one child" in w for w in warnings))
 
 
 if __name__ == "__main__":

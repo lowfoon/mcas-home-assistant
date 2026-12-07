@@ -37,6 +37,11 @@ from .messages import new_items, normalise_announcements, normalise_messages
 _LOGGER = logging.getLogger(__name__)
 
 
+def _first_name(child: dict[str, Any]) -> str:
+    name = str(child.get("name") or "").strip()
+    return name.split()[0] if name else f"Student {child.get('student_id')}"
+
+
 def _monday(day: date) -> date:
     return day - timedelta(days=day.weekday())
 
@@ -741,9 +746,11 @@ class MCASDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         students: dict[tuple[str, str], list[str]] = {}
         school_names: dict[tuple[str, str], str] = {}
+        first_names: dict[str, str] = {}
         for child in all_children:
             pair = (str(child["school_id"]), str(child["contact_id"]))
             students.setdefault(pair, []).append(str(child["student_id"]))
+            first_names[str(child["student_id"])] = _first_name(child)
             if child.get("school_name"):
                 school_names.setdefault(pair, str(child["school_name"]))
 
@@ -777,11 +784,13 @@ class MCASDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 if messages_payload
                 else previous.get("messages", [])
             )
-            announcements = (
-                normalise_announcements(announcements_payload)
-                if announcements_payload
-                else previous.get("announcements", [])
-            )
+            if announcements_payload:
+                announcements = normalise_announcements(announcements_payload)
+                await self._async_tag_children(
+                    client, user_id, student_ids, first_names, announcements, warnings
+                )
+            else:
+                announcements = previous.get("announcements", [])
 
             seen = self._seen.setdefault(account_key, {})
             for kind, items, event_type, fetched in (
@@ -815,3 +824,37 @@ class MCASDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if changed:
             await self._seen_store.async_save(self._seen)
         return dict(self._accounts)
+
+    async def _async_tag_children(
+        self,
+        client: MCASClient,
+        user_id: str,
+        student_ids: list[str],
+        first_names: dict[str, str],
+        announcements: list[dict[str, Any]],
+        warnings: list[str],
+    ) -> None:
+        """Record which children each announcement was sent for.
+
+        MCAS answers one request for all children with the union, so with more
+        than one child each is asked for separately. If a per-child request
+        fails, its announcements fall back to listing every child.
+        """
+        everyone = [first_names.get(sid, sid) for sid in student_ids]
+        sent_to: dict[int, list[str]] = {}
+        complete = True
+        if len(student_ids) > 1:
+            for sid in student_ids:
+                payload = await _optional(
+                    "announcements for one child",
+                    client.async_get_announcements(user_id, [sid]),
+                    warnings,
+                )
+                if not payload:
+                    complete = False
+                    continue
+                for item in normalise_announcements(payload):
+                    sent_to.setdefault(item["id"], []).append(first_names.get(sid, sid))
+        for item in announcements:
+            tagged = sent_to.get(item["id"])
+            item["children"] = tagged if tagged and complete else everyone
