@@ -59,9 +59,9 @@ The repository is HACS-compatible. Until it is accepted into the HACS default st
 
 1. Open HACS in Home Assistant.
 2. Open the repository menu and choose **Custom repositories**.
-3. Add `https://github.com/jeremypowell613-web/mcas-home-assistant`.
+3. Add `https://github.com/lowfoon/mcas-home-assistant`.
 4. Choose the **Integration** category.
-5. Install **ARCADIA Integrate MCAS** and restart Home Assistant.
+5. Install **MCAS for Home Assistant (messages fork)** and restart Home Assistant.
 6. Open **Settings → Devices & services → Add integration** and search for **MCAS**.
 
 ## Manual install
@@ -85,7 +85,7 @@ No captured passwords, bearer tokens, student IDs, school IDs, contact IDs, or H
 ## Issues
 
 If something does not work, open an issue at:
-https://github.com/jeremypowell613-web/mcas-home-assistant/issues
+https://github.com/lowfoon/mcas-home-assistant/issues
 
 ## Licence and attribution
 

@@ -15,7 +15,7 @@ DOMAIN = "mcas"
 PLATFORMS = ["sensor", "binary_sensor", "calendar"]
 
 INTEGRATION_VERSION = "2.3.4.1"
-GITHUB_REPOSITORY = "jeremypowell613-web/mcas-home-assistant"
+GITHUB_REPOSITORY = "lowfoon/mcas-home-assistant"
 GITHUB_RELEASES_API = f"https://api.github.com/repos/{GITHUB_REPOSITORY}/releases/latest"
 GITHUB_RELEASE_URL = f"https://github.com/{GITHUB_REPOSITORY}/releases"
 
