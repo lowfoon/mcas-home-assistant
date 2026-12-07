@@ -6,10 +6,12 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import json
 import pathlib
 import sys
 import types
 import unittest
+from urllib.parse import unquote
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -52,7 +54,16 @@ def _install_ha_stubs() -> None:
 
             Store.saved[self.key] = copy.deepcopy(data)
 
-    module("aiohttp", ClientResponseError=type("ClientResponseError", (Exception,), {}), ClientSession=object)
+    aiohttp = module("aiohttp", ClientResponseError=type("ClientResponseError", (Exception,), {}), ClientSession=object)
+    aiohttp.web = module("aiohttp.web", Request=object, StreamResponse=object, Response=object, FileResponse=object)
+    module("homeassistant.components")
+    module("homeassistant.components.http", HomeAssistantView=object)
+    module(
+        "homeassistant.components.http.auth",
+        # Like Home Assistant's, this returns the path decoded.
+        async_sign_path=lambda hass, path, expiration, **kw: f"{unquote(path)}?authSig=signed",
+    )
+    module("homeassistant.helpers.http", KEY_HASS="hass")
     module("homeassistant")
     module("homeassistant.config_entries", ConfigEntry=object)
     module("homeassistant.core", HomeAssistant=object)
@@ -86,6 +97,7 @@ if sys.version_info < (3, 10):  # let api.py's dataclass(slots=True) load on old
 _install_ha_stubs()
 messages = importlib.import_module("mcas.messages")
 coordinator_mod = importlib.import_module("mcas.coordinator")
+attachments = importlib.import_module("mcas.attachments")
 
 
 MESSAGES_PAYLOAD = {
@@ -180,6 +192,7 @@ class FakeClient:
         self.messages = {"Table": [MESSAGES_PAYLOAD["Table"][0]]}
         self.announcements = {"Table": [ANNOUNCEMENTS_PAYLOAD["Table"][0]], "Table1": []}
         self.announcement_calls = []
+        self.attachment_calls = []
         self.fail_messages = False
         self.per_child = None  # {student_id: {announcement ids}} or "fail"
 
@@ -190,6 +203,10 @@ class FakeClient:
         if self.fail_messages:
             raise RuntimeError("boom")
         return self.messages
+
+    async def async_get_attachment(self, attachment_id):
+        self.attachment_calls.append(attachment_id)
+        return b"%PDF test"
 
     async def async_get_announcements(self, user_id, student_ids):
         self.announcement_calls.append((user_id, student_ids))
@@ -204,6 +221,15 @@ class FakeClient:
         return self.announcements
 
 
+class FakeHass:
+    def __init__(self, config_dir):
+        self.bus = FakeBus()
+        self.config = types.SimpleNamespace(path=lambda *parts: str(pathlib.Path(config_dir, *parts)))
+
+    async def async_add_executor_job(self, func, *args):
+        return func(*args)
+
+
 class FakeBus:
     def __init__(self):
         self.events = []
@@ -216,7 +242,11 @@ class CoordinatorInboxTests(unittest.TestCase):
     def setUp(self):
         sys.modules["homeassistant.helpers.storage"].Store.saved.clear()
         self.client = FakeClient()
-        self.hass = types.SimpleNamespace(bus=FakeBus())
+        import tempfile
+
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.hass = FakeHass(self._tmp.name)
         self.entry = types.SimpleNamespace(entry_id="entry1", data={}, options={})
         self.children = [
             {"school_id": "9", "contact_id": "7", "student_id": "100", "school_name": "Example School", "name": "Alex Example"},
@@ -274,6 +304,17 @@ class CoordinatorInboxTests(unittest.TestCase):
         tags = {a["id"]: a["children"] for a in accounts["9:7"]["announcements"]}
         self.assertEqual(tags, {920: ["Alex", "Sam"], 921: ["Sam"]})
 
+    def test_attachments_downloaded_and_linked(self):
+        payload = json.loads(json.dumps(ANNOUNCEMENTS_PAYLOAD))
+        payload["Table1"][0]["AnnouncementAttachmentID"] = 55
+        self.client.announcements = payload
+        coord = self.make()
+        accounts, _ = self.run_inbox(coord)
+        self.assertEqual(self.client.attachment_calls, [55])
+        item = next(a for a in accounts["9:7"]["announcements"] if a["id"] == 921)
+        self.assertEqual(item["files"], [{"id": 55, "name": "letter.pdf"}])
+        self.assertEqual(coord.attachments.links(item["files"])[0]["name"], "letter.pdf")
+
     def test_failed_child_lookup_falls_back_to_everyone(self):
         self.client.announcements = ANNOUNCEMENTS_PAYLOAD
         self.client.per_child = {"100": "fail", "101": {921}}
@@ -281,6 +322,73 @@ class CoordinatorInboxTests(unittest.TestCase):
         tags = {a["id"]: a["children"] for a in accounts["9:7"]["announcements"]}
         self.assertEqual(tags, {920: ["Alex", "Sam"], 921: ["Alex", "Sam"]})
         self.assertTrue(any("one child" in w for w in warnings))
+
+
+class FileClient:
+    def __init__(self, files):
+        self.files = files
+        self.calls = []
+
+    async def async_get_attachment(self, attachment_id):
+        self.calls.append(attachment_id)
+        value = self.files[attachment_id]
+        if isinstance(value, Exception):
+            raise value
+        return value
+
+
+class AttachmentCacheTests(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.hass = FakeHass(self._tmp.name)
+        self.cache = attachments.AttachmentCache(self.hass, "entry1")
+
+    def sync(self, downloads, keep):
+        warnings: list[str] = []
+        asyncio.run(self.cache.async_sync(downloads, keep, warnings))
+        return warnings
+
+    def test_downloads_new_files_once_and_prunes_old(self):
+        client = FileClient({1: b"%PDF-1.4 one", 2: b"\x89PNG two"})
+        files = [{"id": 1, "name": "letter.pdf"}, {"id": 2, "name": "../../poster.png"}]
+        self.sync([(client, f) for f in files], {1, 2})
+        self.assertEqual(client.calls, [1, 2])
+        self.assertEqual(self.cache.get(2).name, "poster.png")  # no path parts
+        self.assertTrue(self.cache.get(1).path.read_bytes().startswith(b"%PDF"))
+
+        self.sync([(client, f) for f in files], {1, 2})
+        self.assertEqual(client.calls, [1, 2])  # cached: not downloaded again
+
+        self.sync([(client, files[0])], {1})
+        self.assertIsNone(self.cache.get(2))  # pruned
+        self.assertFalse((self.cache.base / "2").exists())
+
+    def test_failed_download_is_reported_and_not_retried(self):
+        client = FileClient({3: RuntimeError("boom")})
+        warnings = self.sync([(client, {"id": 3, "name": "x.pdf"})], {3})
+        self.assertTrue(warnings)
+        self.sync([(client, {"id": 3, "name": "x.pdf"})], {3})
+        self.assertEqual(client.calls, [3])
+
+    def test_links_only_for_cached_files(self):
+        client = FileClient({1: b"\x89PNG", 4: b"%PDF"})
+        self.sync([(client, {"id": 1, "name": "poster.png"}), (client, {"id": 4, "name": "a b.pdf"})], {1, 4})
+        links = self.cache.links([{"id": 1, "name": "poster.png"}, {"id": 4, "name": "a b.pdf"}, {"id": 9, "name": "missing.pdf"}])
+        self.assertEqual([l["name"] for l in links], ["poster.png", "a b.pdf"])
+        self.assertEqual([l["image"] for l in links], [True, False])
+        self.assertEqual(links[1]["url"], "/api/mcas/attachment/entry1/4/a%20b.pdf?authSig=signed")
+
+    def test_files_survive_restart(self):
+        client = FileClient({1: b"%PDF"})
+        self.sync([(client, {"id": 1, "name": "letter.pdf"})], {1})
+        fresh = attachments.AttachmentCache(self.hass, "entry1")
+        asyncio.run(fresh.async_sync([(client, {"id": 1, "name": "letter.pdf"})], {1}, []))
+        self.assertEqual(client.calls, [1])
+        self.assertIsNotNone(fresh.get(1))
+
 
 
 if __name__ == "__main__":

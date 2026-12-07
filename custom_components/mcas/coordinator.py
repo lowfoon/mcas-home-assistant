@@ -32,6 +32,7 @@ from .const import (
     MESSAGE_STORAGE_KEY,
     MESSAGE_STORAGE_VERSION,
 )
+from .attachments import AttachmentCache, downloads_for
 from .messages import new_items, normalise_announcements, normalise_messages
 
 _LOGGER = logging.getLogger(__name__)
@@ -514,6 +515,7 @@ class MCASDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
         self._seen: dict[str, dict[str, int]] | None = None
         self._accounts: dict[str, dict[str, Any]] = {}
+        self.attachments = AttachmentCache(hass, entry.entry_id)
 
     async def _async_update_data(self) -> dict[str, Any]:
         all_children = self.entry.data.get(CONF_CHILDREN, [])
@@ -755,6 +757,7 @@ class MCASDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 school_names.setdefault(pair, str(child["school_name"]))
 
         changed = False
+        downloads: list[tuple[Any, dict[str, Any]]] = []
         for pair, student_ids in students.items():
             client = self.clients.get(pair)
             if client is None:
@@ -813,6 +816,7 @@ class MCASDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         },
                     )
 
+            downloads += downloads_for(client, announcements)
             self._accounts[account_key] = {
                 "school_id": pair[0],
                 "contact_id": pair[1],
@@ -823,6 +827,14 @@ class MCASDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         if changed:
             await self._seen_store.async_save(self._seen)
+        # Keep the files of every account's newest announcements, including
+        # accounts that could not be refreshed this time.
+        keep = {
+            file_info["id"]
+            for account in self._accounts.values()
+            for _client, file_info in downloads_for(None, account.get("announcements", []))
+        }
+        await self.attachments.async_sync(downloads, keep, warnings)
         return dict(self._accounts)
 
     async def _async_tag_children(

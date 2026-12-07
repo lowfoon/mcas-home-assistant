@@ -6,7 +6,8 @@
 #   digest : one evening summary at 18:30
 #   ignore : no alert (still visible on the MCAS sensors)
 #
-# Order of rules (first match wins):
+# The rules live in custom_templates/school_route.jinja (shared with the
+# School dashboard). Order of rules (first match wins):
 #   1. Inbox messages (personal, rare)                 -> notify
 #   2. Title matches ALWAYS (safeguarding, closures)   -> notify
 #   3. Title matches IGNORE (PFA, SEND, workshops...)  -> ignore
@@ -54,22 +55,14 @@ automation:
         event_type: mcas_new_announcement
         id: announcement
     variables:
-      always_re: '\b(safeguarding|closed|closure|snow|emergency|urgent)\b'
-      ignore_re: '\b(pfa|send|autis\w*|austis\w*|workshops?|family learning|parenting|questionnaire|survey|vacanc\w*|camps?|crafts|volunteers?|social media|piano|competition|open days?|starting school|coffee|thank you|house points?|forum|cricket|football|netball|drama|fundraising event|air ambulance|parkrun|reaching families|bags?2school|play cafe)\b'
-      notify_re: '\b(non[- ]uniform|jumper day|costumes?|nativity|christmas play|trips?|hot (school |christmas )?(lunch|meals?)|christmas lunch|deadline|tomorrow|parents? evening|pe|kits?|wellington|photo(graph)?s?|newsletters?|parking|driving|sweets|consent|road closure|flu|measurement|reading diar\w*|homework|curriculum|dates for your diary)\b'
       # First names (as in the event's `children`) whose own announcements should
       # only ever go to the digest, e.g. ["Sam"]. Shared announcements still notify.
       digest_only_children: []
       item_title: "{{ trigger.event.data.get('subject') or trigger.event.data.get('title') or 'School message' }}"
       children: "{{ trigger.event.data.get('children') or [] }}"
       route: >-
-        {%- if trigger.id == 'message' -%} notify
-        {%- elif item_title | regex_search(always_re, ignorecase=True) -%} notify
-        {%- elif item_title | regex_search(ignore_re, ignorecase=True) -%} ignore
-        {%- elif children | count > 0 and children | reject('in', digest_only_children) | list | count == 0 -%} digest
-        {%- elif item_title | regex_search(notify_re, ignorecase=True) -%} notify
-        {%- else -%} digest
-        {%- endif -%}
+        {% from 'school_route.jinja' import school_route %}
+        {{ school_route(trigger.id, item_title, children, digest_only_children) | trim }}
       who: "{{ '(' ~ children[0] ~ ')' if children | count == 1 else '' }}"
     actions:
       - choose:
@@ -82,7 +75,7 @@ automation:
                   data:
                     group: school
                     tag: "mcas_{{ trigger.id }}_{{ trigger.event.data.id }}"
-                    url: https://www.mychildatschool.com/MCAS/MCSAnnouncements
+                    url: "/dashboard-school/{{ 'messages' if trigger.id == 'message' else 'announcements' }}"
           - conditions: "{{ route == 'digest' }}"
             sequence:
               - event: mcas_school_digest_add
@@ -118,5 +111,5 @@ automation:
           data:
             group: school
             tag: mcas_digest
-            url: https://www.mychildatschool.com/MCAS/MCSAnnouncements
+            url: /dashboard-school/announcements
       - event: mcas_school_digest_clear

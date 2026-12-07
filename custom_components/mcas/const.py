@@ -43,6 +43,14 @@ SCHOOL_CONFIG_KEYS = (
 # Parent inbox and school announcements, as used by the MCAS parent web client.
 MESSAGES_PATH = "/api/v1/mcas/user/findMessages/{user_id}/Received"
 ANNOUNCEMENTS_PATH = "/api/v1/mcas/announcements/get/{user_id}"
+ANNOUNCEMENT_FILE_PATH = "/api/v1/mcas/announcements/getFile/"
+ANNOUNCEMENT_FILE_TYPE = "AnnouncementAttachments"
+# Attachments are cached for the newest announcements only.
+ATTACHMENT_ANNOUNCEMENT_LIMIT = 20
+ATTACHMENT_MAX_BYTES = 20 * 1024 * 1024
+ATTACHMENT_DIR = ".mcas_attachments"
+ATTACHMENT_URL = "/api/mcas/attachment/{entry_id}/{attachment_id}/{filename}"
+ATTACHMENT_LINK_LIFETIME_HOURS = 2
 EVENT_NEW_MESSAGE = "mcas_new_message"
 EVENT_NEW_ANNOUNCEMENT = "mcas_new_announcement"
 MESSAGE_STORAGE_KEY = "mcas_messages_seen"

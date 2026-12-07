@@ -1,0 +1,23 @@
+{#- School message routing rules, shared by the notification automation and the
+    School dashboard. Returns notify, digest or ignore (call with | trim).
+
+    kind:        'message' or 'announcement'
+    title:       subject or title
+    children:    first names the item was sent for ([] if unknown)
+    digest_only: first names whose own announcements only go to the digest
+
+    Python copy for testing: tools/route_rules.py. Keep the patterns in step. -#}
+{%- macro school_route(kind, title, children=[], digest_only=[]) -%}
+{%- set always_re = '\\b(safeguarding|closed|closure|snow|emergency|urgent)\\b' -%}
+{%- set ignore_re = '\\b(pfa|send|autis\\w*|austis\\w*|workshops?|family learning|parenting|questionnaire|survey|vacanc\\w*|camps?|crafts|volunteers?|social media|piano|competition|open days?|starting school|coffee|thank you|house points?|forum|cricket|football|netball|drama|fundraising event|air ambulance|parkrun|reaching families|bags?2school|play cafe)\\b' -%}
+{%- set notify_re = '\\b(non[- ]uniform|jumper day|costumes?|nativity|christmas play|trips?|hot (school |christmas )?(lunch|meals?)|christmas lunch|deadline|tomorrow|parents? evening|pe|kits?|wellington|photo(graph)?s?|newsletters?|parking|driving|sweets|consent|road closure|flu|measurement|reading diar\\w*|homework|curriculum|dates for your diary)\\b' -%}
+{%- set title = title or '' -%}
+{%- set children = children or [] -%}
+{%- if kind == 'message' -%}notify
+{%- elif title | regex_search(always_re, ignorecase=True) -%}notify
+{%- elif title | regex_search(ignore_re, ignorecase=True) -%}ignore
+{%- elif children | count > 0 and children | reject('in', digest_only) | list | count == 0 -%}digest
+{%- elif title | regex_search(notify_re, ignorecase=True) -%}notify
+{%- else -%}digest
+{%- endif -%}
+{%- endmacro -%}
