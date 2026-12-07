@@ -19,11 +19,6 @@
 # notifications and 1.6 digest items a week, down from ~9 announcements. The same patterns live in tools/route_rules.py for
 # testing against an export (python3 tools/route_rules.py local/inbox_export.json).
 
-input_boolean:
-  school_important_only:
-    name: School - important only
-    icon: mdi:filter-variant
-
 template:
   - triggers:
       - trigger: event
