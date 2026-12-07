@@ -10,9 +10,11 @@ from __future__ import annotations
 from datetime import timedelta
 
 DOMAIN = "mcas"
-PLATFORMS = ["sensor", "binary_sensor", "calendar", "update"]
+# The upstream self-updater is not loaded in this fork: it would replace the fork
+# with upstream releases and remove the messages feature. Update through HACS.
+PLATFORMS = ["sensor", "binary_sensor", "calendar"]
 
-INTEGRATION_VERSION = "2.3.4"
+INTEGRATION_VERSION = "2.3.4.1"
 GITHUB_REPOSITORY = "jeremypowell613-web/mcas-home-assistant"
 GITHUB_RELEASES_API = f"https://api.github.com/repos/{GITHUB_REPOSITORY}/releases/latest"
 GITHUB_RELEASE_URL = f"https://github.com/{GITHUB_REPOSITORY}/releases"
@@ -38,6 +40,13 @@ SCHOOL_CONFIG_KEYS = (
     "MCASHomeworkModuleHomeworkModeIsExtended",
     "MCASoffice365OrGoogleAssignmentsEnabled",
 )
+# Parent inbox and school announcements, as used by the MCAS parent web client.
+MESSAGES_PATH = "/api/v1/mcas/user/findMessages/{user_id}/Received"
+ANNOUNCEMENTS_PATH = "/api/v1/mcas/announcements/get/{user_id}"
+EVENT_NEW_MESSAGE = "mcas_new_message"
+EVENT_NEW_ANNOUNCEMENT = "mcas_new_announcement"
+MESSAGE_STORAGE_KEY = "mcas_messages_seen"
+MESSAGE_STORAGE_VERSION = 1
 BEHAVIOUR_PATH = "/api/v1/eventRecords/mcas/eventdetails/{student_id}/{year_id}"
 BEHAVIOUR_CHRONOLOGICAL_PATH = "/api/v1/eventRecords/mcas/chronologicalEventDetails/{student_id}/{year_id}/-1/0"
 
@@ -63,4 +72,4 @@ DEFAULT_TIMETABLE_HISTORY_WEEKS = 0
 DEFAULT_TIMETABLE_FUTURE_WEEKS = 1
 
 DEFAULT_UPDATE_INTERVAL = timedelta(minutes=30)
-USER_AGENT = "HomeAssistant-Arcadia-MCAS/2.3.4"
+USER_AGENT = "HomeAssistant-MCAS/2.3.4.1"

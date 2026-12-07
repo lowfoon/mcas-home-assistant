@@ -1,12 +1,47 @@
-# ARCADIA Integrate MCAS for Home Assistant
+# MCAS for Home Assistant (messages fork)
 
-![ARCADIA](assets/arcadia-logo.png)
-
-[![HACS](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://hacs.xyz/) [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-Custom%20Integration-blue.svg)](https://www.home-assistant.io/)
+> **Unofficial fork** of [ARCADIA Integrate MCAS](https://github.com/jeremypowell613-web/mcas-home-assistant) by Jeremy Powell. It adds school **inbox messages and announcements**. It is not the official ARCADIA project and is not endorsed by its author. See `NOTICE`.
 
 Read-only Home Assistant custom integration for Bromcom MyChildAtSchool (MCAS).
 
-## Current release
+## Messages and announcements (this fork)
+
+Each MCAS parent account gets an extra device, **"<school> messages"**, with four sensors:
+
+| Sensor | State | Attributes |
+|---|---|---|
+| Unread messages | number of unread inbox messages | latest 5 messages (subject, sender, date, preview), `unread_ids` |
+| Latest message | subject of the newest message | sender, date, read, full text |
+| Unread announcements | number of unread announcements | latest 5 announcements, `unread_ids` |
+| Latest announcement | title of the newest announcement | sender, date, event date, attachment names, full text |
+
+It also fires an event for every new item, which is the easiest way to get a phone notification:
+
+- `mcas_new_message`: `id`, `subject`, `sender`, `date`, `text`, `school_name`
+- `mcas_new_announcement`: `id`, `title`, `sender`, `date`, `event_date`, `attachments`, `text`, `school_name`
+
+On first install the existing messages are treated as already seen, so you are not flooded with old ones. The last-seen IDs are saved, so restarts don't repeat or skip events. Everything is still read-only: the integration never marks messages as read, replies or deletes.
+
+Example automation:
+
+```yaml
+automation:
+  - alias: School message to phone
+    triggers:
+      - trigger: event
+        event_type: mcas_new_message
+      - trigger: event
+        event_type: mcas_new_announcement
+    actions:
+      - action: notify.mobile_app_your_phone
+        data:
+          title: "{{ trigger.event.data.subject or trigger.event.data.title }}"
+          message: "{{ trigger.event.data.text[:500] }}"
+```
+
+Data is checked every 30 minutes, like the rest of the integration. Message text is excluded from the recorder (history database).
+
+## Upstream release notes
 
 Version 2.3 adds school-aware homework discovery. MCAS schools can expose homework through different official-client backends; the integration now checks the school's MCAS configuration, keeps the known extended-homework route, and safely falls back to the assignments and behaviour-homework backends when required.
 
@@ -37,9 +72,7 @@ Existing installations can replace only the integration files; the Home Assistan
 
 ## Updating
 
-The integration includes an **Integration update** entity. Once a newer GitHub release is published, Home Assistant can show the newer version and install its integration files. Restart Home Assistant after an in-app update so the new Python code is loaded.
-
-HACS users can also update the integration directly from HACS.
+This fork does not load the upstream **Integration update** entity, because it would replace the fork with upstream releases and remove messages support. Update through HACS or by copying the files.
 
 ## Privacy and safety
 

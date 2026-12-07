@@ -13,10 +13,26 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import MCASApiError, MCASAuthError, MCASClient
-from .const import CONF_CHILDREN, CONF_SELECTED_CHILDREN, DEFAULT_UPDATE_INTERVAL, DOMAIN, INTEGRATION_VERSION, CONF_TIMETABLE_HISTORY_WEEKS, CONF_TIMETABLE_FUTURE_WEEKS, DEFAULT_TIMETABLE_HISTORY_WEEKS, DEFAULT_TIMETABLE_FUTURE_WEEKS
+from .const import (
+    CONF_CHILDREN,
+    CONF_SELECTED_CHILDREN,
+    CONF_TIMETABLE_FUTURE_WEEKS,
+    CONF_TIMETABLE_HISTORY_WEEKS,
+    DEFAULT_TIMETABLE_FUTURE_WEEKS,
+    DEFAULT_TIMETABLE_HISTORY_WEEKS,
+    DEFAULT_UPDATE_INTERVAL,
+    DOMAIN,
+    EVENT_NEW_ANNOUNCEMENT,
+    EVENT_NEW_MESSAGE,
+    INTEGRATION_VERSION,
+    MESSAGE_STORAGE_KEY,
+    MESSAGE_STORAGE_VERSION,
+)
+from .messages import new_items, normalise_announcements, normalise_messages
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -486,6 +502,13 @@ class MCASDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # this coordinator lifetime so we do not keep polling unsupported
         # endpoints on every refresh.
         self._homework_supported: dict[str, bool] = {}
+        # Highest message/announcement IDs already seen, per parent account,
+        # persisted so restarts neither miss nor repeat new-message events.
+        self._seen_store: Store[dict[str, dict[str, int]]] = Store(
+            hass, MESSAGE_STORAGE_VERSION, f"{MESSAGE_STORAGE_KEY}.{entry.entry_id}"
+        )
+        self._seen: dict[str, dict[str, int]] | None = None
+        self._accounts: dict[str, dict[str, Any]] = {}
 
     async def _async_update_data(self) -> dict[str, Any]:
         all_children = self.entry.data.get(CONF_CHILDREN, [])
@@ -702,8 +725,93 @@ class MCASDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     "behaviour": behaviour,
                     "behaviour_chronological": behaviour_chronological,
                 }
+            result["accounts"] = await self._async_update_inbox(all_children, warnings)
             return result
         except MCASAuthError as err:
             raise ConfigEntryAuthFailed(str(err)) from err
         except MCASApiError as err:
             raise UpdateFailed(str(err)) from err
+
+    async def _async_update_inbox(
+        self, all_children: list[dict[str, Any]], warnings: list[str]
+    ) -> dict[str, dict[str, Any]]:
+        """Fetch inbox messages and announcements once per parent account."""
+        if self._seen is None:
+            self._seen = await self._seen_store.async_load() or {}
+
+        students: dict[tuple[str, str], list[str]] = {}
+        school_names: dict[tuple[str, str], str] = {}
+        for child in all_children:
+            pair = (str(child["school_id"]), str(child["contact_id"]))
+            students.setdefault(pair, []).append(str(child["student_id"]))
+            if child.get("school_name"):
+                school_names.setdefault(pair, str(child["school_name"]))
+
+        changed = False
+        for pair, student_ids in students.items():
+            client = self.clients.get(pair)
+            if client is None:
+                continue
+            account_key = f"{pair[0]}:{pair[1]}"
+            previous = self._accounts.get(account_key, {})
+            try:
+                user_id = await client.async_get_user_id()
+            except MCASAuthError:
+                raise
+            except Exception as err:  # keep the rest of the integration working
+                warnings.append(f"inbox user id: unavailable ({type(err).__name__})")
+                user_id = None
+            if not user_id:
+                if previous:
+                    self._accounts[account_key] = previous
+                continue
+
+            messages_payload = await _optional(
+                "inbox messages", client.async_get_messages(user_id), warnings
+            )
+            announcements_payload = await _optional(
+                "announcements", client.async_get_announcements(user_id, student_ids), warnings
+            )
+            messages = (
+                normalise_messages(messages_payload)
+                if messages_payload
+                else previous.get("messages", [])
+            )
+            announcements = (
+                normalise_announcements(announcements_payload)
+                if announcements_payload
+                else previous.get("announcements", [])
+            )
+
+            seen = self._seen.setdefault(account_key, {})
+            for kind, items, event_type, fetched in (
+                ("message", messages, EVENT_NEW_MESSAGE, bool(messages_payload)),
+                ("announcement", announcements, EVENT_NEW_ANNOUNCEMENT, bool(announcements_payload)),
+            ):
+                if not fetched:
+                    continue
+                fresh, highest = new_items(items, seen.get(kind))
+                if highest is not None and highest != seen.get(kind):
+                    seen[kind] = highest
+                    changed = True
+                for item in fresh:
+                    self.hass.bus.async_fire(
+                        event_type,
+                        {
+                            "account": account_key,
+                            "school_name": school_names.get(pair),
+                            **item,
+                        },
+                    )
+
+            self._accounts[account_key] = {
+                "school_id": pair[0],
+                "contact_id": pair[1],
+                "school_name": school_names.get(pair),
+                "messages": messages,
+                "announcements": announcements,
+            }
+
+        if changed:
+            await self._seen_store.async_save(self._seen)
+        return dict(self._accounts)
