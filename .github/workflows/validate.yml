@@ -20,3 +20,5 @@ jobs:
           python -m json.tool custom_components/mcas/manifest.json >/dev/null
           python -m json.tool custom_components/mcas/strings.json >/dev/null
           python -m json.tool custom_components/mcas/translations/en.json >/dev/null
+      - name: Unit tests
+        run: python -m unittest discover tests -v

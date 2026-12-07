@@ -12,6 +12,7 @@ from typing import Any
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
@@ -66,6 +67,15 @@ async def async_setup_entry(
                     MCASNextHomeworkTitleSensor(coordinator, entry, child_key, profile),
                 ]
             )
+    for account_key, account in coordinator.data.get("accounts", {}).items():
+        entities.extend(
+            [
+                MCASUnreadMessagesSensor(coordinator, entry, account_key, account),
+                MCASLatestMessageSensor(coordinator, entry, account_key, account),
+                MCASUnreadAnnouncementsSensor(coordinator, entry, account_key, account),
+                MCASLatestAnnouncementSensor(coordinator, entry, account_key, account),
+            ]
+        )
     async_add_entities(entities)
 
 
@@ -723,3 +733,134 @@ class MCASLatestBehaviourSensor(MCASSensorBase):
             "owner": item.get("Owner"),
             "comments": item.get("Comments"),
         }
+
+
+# --- Inbox messages and announcements (added in this fork) -----------------
+
+_LIST_LIMIT = 5
+_PREVIEW_CHARS = 300
+_TEXT_CHARS = 4000
+
+
+def _summary(item: dict[str, Any]) -> dict[str, Any]:
+    text = item.get("text") or ""
+    out = {k: v for k, v in item.items() if k != "text"}
+    out["preview"] = text[:_PREVIEW_CHARS] + ("…" if len(text) > _PREVIEW_CHARS else "")
+    return out
+
+
+class MCASInboxSensorBase(CoordinatorEntity[MCASDataUpdateCoordinator], SensorEntity):
+    """A sensor for one parent account's inbox, shown as its own device."""
+
+    _attr_has_entity_name = True
+    # Message text can be long and personal; keep it out of the recorder.
+    _unrecorded_attributes = frozenset({"messages", "announcements", "text", "preview"})
+    _items_key = "messages"
+
+    def __init__(
+        self,
+        coordinator: MCASDataUpdateCoordinator,
+        entry: ConfigEntry,
+        account_key: str,
+        account: dict[str, Any],
+        key: str,
+    ) -> None:
+        super().__init__(coordinator)
+        self.account_key = account_key
+        self._attr_unique_id = f"{entry.entry_id}_account_{account_key}_{key}"
+        school = account.get("school_name") or "MCAS"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, f"account:{account_key}")},
+            name=f"{school} messages",
+            manufacturer="Bromcom",
+            model="MyChildAtSchool inbox",
+            configuration_url="https://www.mychildatschool.com",
+        )
+
+    def _items(self) -> list[dict[str, Any]]:
+        account = self.coordinator.data.get("accounts", {}).get(self.account_key, {})
+        items = account.get(self._items_key, [])
+        return items if isinstance(items, list) else []
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.account_key in self.coordinator.data.get("accounts", {})
+
+
+class MCASUnreadCountSensor(MCASInboxSensorBase):
+    _attr_native_unit_of_measurement = "unread"
+
+    @property
+    def native_value(self) -> int:
+        return sum(1 for item in self._items() if not item.get("read"))
+
+    @property
+    def extra_state_attributes(self):
+        items = self._items()
+        return {
+            "total": len(items),
+            self._items_key: [_summary(item) for item in items[:_LIST_LIMIT]],
+            "unread_ids": [item["id"] for item in items if not item.get("read")],
+        }
+
+
+class MCASLatestItemSensor(MCASInboxSensorBase):
+    _title_key = "subject"
+
+    def _latest(self) -> dict[str, Any] | None:
+        items = self._items()
+        return items[0] if items else None
+
+    @property
+    def native_value(self):
+        latest = self._latest()
+        if not latest:
+            return None
+        return (latest.get(self._title_key) or "(no subject)")[:255]
+
+    @property
+    def extra_state_attributes(self):
+        latest = self._latest()
+        if not latest:
+            return {}
+        attrs = {k: v for k, v in latest.items() if k != "text"}
+        attrs["text"] = (latest.get("text") or "")[:_TEXT_CHARS]
+        return attrs
+
+
+class MCASUnreadMessagesSensor(MCASUnreadCountSensor):
+    _attr_name = "Unread messages"
+    _attr_icon = "mdi:email-alert"
+    _items_key = "messages"
+
+    def __init__(self, coordinator, entry, account_key, account):
+        super().__init__(coordinator, entry, account_key, account, "unread_messages")
+
+
+class MCASLatestMessageSensor(MCASLatestItemSensor):
+    _attr_name = "Latest message"
+    _attr_icon = "mdi:email"
+    _items_key = "messages"
+    _title_key = "subject"
+
+    def __init__(self, coordinator, entry, account_key, account):
+        super().__init__(coordinator, entry, account_key, account, "latest_message")
+
+
+class MCASUnreadAnnouncementsSensor(MCASUnreadCountSensor):
+    _attr_name = "Unread announcements"
+    _attr_icon = "mdi:bullhorn-variant"
+    _items_key = "announcements"
+
+    def __init__(self, coordinator, entry, account_key, account):
+        super().__init__(coordinator, entry, account_key, account, "unread_announcements")
+
+
+class MCASLatestAnnouncementSensor(MCASLatestItemSensor):
+    _attr_name = "Latest announcement"
+    _attr_icon = "mdi:bullhorn"
+    _items_key = "announcements"
+    _title_key = "title"
+
+    def __init__(self, coordinator, entry, account_key, account):
+        super().__init__(coordinator, entry, account_key, account, "latest_announcement")

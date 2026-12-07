@@ -1,0 +1,122 @@
+# School message filter for the MCAS messages fork.
+# Set notify.mobile_app_your_phone to your phone's notify action before use.
+#
+# Routes each new MCAS item to one of three places:
+#   notify : phone notification straight away
+#   digest : one evening summary at 18:30
+#   ignore : no alert (still visible on the MCAS sensors)
+#
+# Order of rules (first match wins):
+#   1. Inbox messages (personal, rare)                 -> notify
+#   2. Title matches ALWAYS (safeguarding, closures)   -> notify
+#   3. Title matches IGNORE (PFA, SEND, workshops...)  -> ignore
+#   4. Announcement sent only for digest-only children -> digest
+#   5. Title matches NOTIFY (non-uniform, trips...)    -> notify
+#   6. Anything else                                   -> digest
+#
+# Tuned on one primary school's announcements (Sep-Dec 2026): about 2.4
+# notifications and 1.6 digest items a week, down from ~9 announcements. The same patterns live in tools/route_rules.py for
+# testing against an export (python3 tools/route_rules.py local/inbox_export.json).
+
+template:
+  - triggers:
+      - trigger: event
+        event_type: mcas_school_digest_add
+        id: add
+      - trigger: event
+        event_type: mcas_school_digest_clear
+        id: clear
+    sensor:
+      - name: School digest
+        unique_id: mcas_school_digest
+        icon: mdi:email-newsletter
+        state: >-
+          {{ (this.attributes.get('items', []) | count + 1) if trigger.id == 'add' else 0 }}
+        attributes:
+          items: >-
+            {% if trigger.id == 'add' %}
+              {{ (this.attributes.get('items', []) + [trigger.event.data])[-30:] }}
+            {% else %}
+              {{ [] }}
+            {% endif %}
+
+automation:
+  - id: school_messages_router
+    alias: School messages - route new MCAS items
+    description: Notify, add to the evening digest, or ignore each new MCAS item.
+    mode: queued
+    max: 50
+    triggers:
+      - trigger: event
+        event_type: mcas_new_message
+        id: message
+      - trigger: event
+        event_type: mcas_new_announcement
+        id: announcement
+    variables:
+      always_re: '\b(safeguarding|closed|closure|snow|emergency|urgent)\b'
+      ignore_re: '\b(pfa|send|autis\w*|austis\w*|workshops?|family learning|parenting|questionnaire|survey|vacanc\w*|camps?|crafts|volunteers?|social media|piano|competition|open days?|starting school|coffee|thank you|house points?|forum|cricket|football|netball|drama|fundraising event|air ambulance|parkrun|reaching families|bags?2school|play cafe)\b'
+      notify_re: '\b(non[- ]uniform|jumper day|costumes?|nativity|christmas play|trips?|hot (school |christmas )?(lunch|meals?)|christmas lunch|deadline|tomorrow|parents? evening|pe|kits?|wellington|photo(graph)?s?|newsletters?|parking|driving|sweets|consent|road closure|flu|measurement|reading diar\w*|homework|curriculum|dates for your diary)\b'
+      # First names (as in the event's `children`) whose own announcements should
+      # only ever go to the digest, e.g. ["Sam"]. Shared announcements still notify.
+      digest_only_children: []
+      item_title: "{{ trigger.event.data.get('subject') or trigger.event.data.get('title') or 'School message' }}"
+      children: "{{ trigger.event.data.get('children') or [] }}"
+      route: >-
+        {%- if trigger.id == 'message' -%} notify
+        {%- elif item_title | regex_search(always_re, ignorecase=True) -%} notify
+        {%- elif item_title | regex_search(ignore_re, ignorecase=True) -%} ignore
+        {%- elif children | count > 0 and children | reject('in', digest_only_children) | list | count == 0 -%} digest
+        {%- elif item_title | regex_search(notify_re, ignorecase=True) -%} notify
+        {%- else -%} digest
+        {%- endif -%}
+      who: "{{ '(' ~ children[0] ~ ')' if children | count == 1 else '' }}"
+    actions:
+      - choose:
+          - conditions: "{{ route == 'notify' }}"
+            sequence:
+              - action: notify.mobile_app_your_phone
+                data:
+                  title: "School: {{ item_title }}{{ ' ' ~ who if who else '' }}"
+                  message: "{{ (trigger.event.data.get('text') or '')[:400] }}"
+                  data:
+                    group: school
+                    tag: "mcas_{{ trigger.id }}_{{ trigger.event.data.id }}"
+                    url: https://www.mychildatschool.com/MCAS/MCSAnnouncements
+          - conditions: "{{ route == 'digest' }}"
+            sequence:
+              - event: mcas_school_digest_add
+                event_data:
+                  title: "{{ item_title }}"
+                  who: "{{ who }}"
+                  event_date: "{{ trigger.event.data.get('event_date') or '' }}"
+      - event: mcas_school_message_routed
+        event_data:
+          route: "{{ route }}"
+          title: "{{ item_title }}"
+
+  - id: school_messages_evening_digest
+    alias: School messages - evening digest
+    description: One summary of the day's lower-priority school announcements.
+    mode: single
+    triggers:
+      - trigger: time
+        at: "18:30:00"
+    conditions:
+      - condition: numeric_state
+        entity_id: sensor.school_digest
+        above: 0
+    actions:
+      - variables:
+          items: "{{ state_attr('sensor.school_digest', 'items') or [] }}"
+      - action: notify.mobile_app_your_phone
+        data:
+          title: "School digest: {{ items | count }} item{{ '' if items | count == 1 else 's' }}"
+          message: >-
+            {% for i in items %}• {{ i.title }}{{ ' ' ~ i.who if i.who else '' }}
+            {% endfor %}
+          data:
+            group: school
+            tag: mcas_digest
+            url: https://www.mychildatschool.com/MCAS/MCSAnnouncements
+      - event: mcas_school_digest_clear

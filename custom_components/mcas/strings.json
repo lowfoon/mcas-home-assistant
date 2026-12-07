@@ -1,10 +1,10 @@
 {
-  "title": "ARCADIA Integrate MCAS",
+  "title": "MCAS for Home Assistant (messages fork)",
   "config": {
     "step": {
       "user": {
-        "title": "ARCADIA Integrate MCAS",
-        "description": "Connect your MyChildAtSchool parent account. ARCADIA will discover your linked schools and children automatically.",
+        "title": "MCAS for Home Assistant (messages fork)",
+        "description": "Connect your MyChildAtSchool parent account. The integration will discover your linked schools and children automatically.",
         "data": {
           "username": "Parent email / username",
           "password": "MCAS password"

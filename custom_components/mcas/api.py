@@ -15,6 +15,7 @@ from aiohttp import ClientResponseError, ClientSession
 
 from .const import (
     ACADEMIC_CALENDAR_PATH,
+    ANNOUNCEMENTS_PATH,
     API_BASE,
     APPLICATION_ID,
     APPLICATION_SECRET,
@@ -25,6 +26,7 @@ from .const import (
     HOMEWORK_ASSIGNMENTS_PATH,
     HOMEWORK_BEHAVIOUR_PATH,
     HOMEWORK_PATH,
+    MESSAGES_PATH,
     PAYMENTS_BALANCES_PATH,
     PAYMENTS_INSTALLMENTS_PATH,
     PAYMENTS_OUTSTANDING_PATH,
@@ -90,6 +92,7 @@ class MCASClient:
         self.username = username
         self.password = password
         self._token: MCASToken | None = None
+        self._user_id: str | None = None
 
     @staticmethod
     async def async_discover_school_contacts(
@@ -437,4 +440,57 @@ class MCASClient:
     async def async_get_behaviour_chronological(self, student_id: str, year_id: str) -> dict[str, Any]:
         return await self._get(
             BEHAVIOUR_CHRONOLOGICAL_PATH.format(student_id=student_id, year_id=year_id)
+        )
+
+    async def _post(self, path: str, *, json_body: Any = None) -> Any:
+        """POST a read-only query (the API uses POST for some list lookups)."""
+        if self._token is None:
+            await self.authenticate()
+        assert self._token is not None
+        headers = {
+            "Authorization": f"Bearer {self._token.access_token}",
+            "SchoolID": self.school_id,
+            "ContactID": self.contact_id,
+            "ProxyType": "mcas",
+            "User-Agent": USER_AGENT,
+        }
+        async with self._session.post(f"{API_BASE}{path}", headers=headers, json=json_body) as response:
+            if response.status == 401:
+                await self.authenticate()
+                assert self._token is not None
+                headers["Authorization"] = f"Bearer {self._token.access_token}"
+                async with self._session.post(
+                    f"{API_BASE}{path}", headers=headers, json=json_body
+                ) as retry:
+                    retry.raise_for_status()
+                    return await retry.json()
+            response.raise_for_status()
+            return await response.json()
+
+    async def async_get_user_id(self) -> str | None:
+        """Return the parent's MCAS user ID (the inbox owner), cached per client."""
+        if self._user_id:
+            return self._user_id
+        data = await self._get(USER_LIST_PATH, params={"includeStudentPhotosData": "false"})
+        for record in _walk_dicts(data):
+            value = record.get("UserID") or record.get("userID") or record.get("userId")
+            if value:
+                self._user_id = str(value)
+                break
+        return self._user_id
+
+    async def async_get_messages(self, user_id: str) -> dict[str, Any]:
+        """Return the parent's received inbox messages."""
+        return await self._get(MESSAGES_PATH.format(user_id=user_id))
+
+    async def async_get_announcements(self, user_id: str, student_ids: list[str]) -> dict[str, Any]:
+        """Return school announcements for the given students.
+
+        The body is a JSON string of comma-separated student IDs, matching the
+        official web client. The response also carries attachment data in
+        Table1, which callers should not keep.
+        """
+        return await self._post(
+            ANNOUNCEMENTS_PATH.format(user_id=user_id),
+            json_body=",".join(student_ids),
         )

@@ -20,3 +20,14 @@ Powell. The GPL licence for the software does not grant trademark rights or
 permission to use the ARCADIA branding in a way that suggests an unofficial
 fork, modified build, or third-party distribution is the official ARCADIA
 project or is endorsed by Jeremy Powell.
+
+Modifications in this fork
+--------------------------
+This is a modified, unofficial version of ARCADIA Integrate MCAS. It is not the
+official ARCADIA project and is not endorsed by Jeremy Powell. Changes made in
+December 2026:
+- added read-only inbox messages and school announcements (messages.py,
+  coordinator.py, sensor.py, api.py, const.py), with Home Assistant events for
+  new items;
+- removed the self-update entity from the loaded platforms;
+- renamed the integration and removed the ARCADIA logo files.
