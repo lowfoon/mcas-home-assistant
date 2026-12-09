@@ -12,7 +12,8 @@
 {%- set today = now().strftime('%Y-%m-%d') -%}
 {%- set yesterday = (now() - timedelta(days=1)).strftime('%Y-%m-%d') -%}
 {%- set week_ago = as_timestamp(today_at()) - 6 * 86400 -%}
-{%- set date_tail = '[ ,–-]*(?:on |by )?((?:mon|tues|wednes|thurs|fri|satur|sun)day)? *([0-9]{1,2})(?:st|nd|rd|th)? +(january|february|march|april|may|june|july|august|september|october|november|december)(?: +[0-9]{4})? *$' -%}
+{%- set date_tail = '[ ,–-]*(?:on |by |to )?((?:mon|tues|wednes|thurs|fri|satur|sun)day)? *([0-9]{1,2})(?:st|nd|rd|th)? +(january|february|march|april|may|june|july|august|september|october|november|december)(?: +[0-9]{4})? *$' -%}
+{%- set months = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'] -%}
 {%- set signoff = '\n+(?:Kind|Best|Warm|Many)? ?regards,?[ \t]*\n+((?:[^\n]+\n?){1,2})$' -%}
 
 {%- macro day_name(when) -%}
@@ -34,8 +35,13 @@
 {%- set found = title | regex_findall(date_tail, ignorecase=True) -%}
 {%- set short = title | regex_replace(date_tail, '', ignorecase=True) | trim -%}
 {%- set on = '' -%}
+{%- set ev_ts = as_timestamp(a.event_date, 0) if a.get('event_date') else 0 -%}
 {%- if found and short -%}
 {%- set f = found[0] -%}
+{#- The title gives day and month only: pick the year nearest to now. -#}
+{%- set m = months.index(f[2] | lower) + 1 -%}
+{%- set y = now().year + (1 if m < now().month - 6 else -1 if m > now().month + 6 else 0) -%}
+{%- set ev_ts = as_timestamp(strptime(y ~ '-' ~ m ~ '-' ~ f[1], '%Y-%m-%d'), 0) -%}
 {%- set on = ((f[0][:3] | capitalize ~ ' ') if f[0] else '') ~ f[1] ~ ' ' ~ f[2][:3] | capitalize -%}
 {%- set title = short -%}
 {%- endif -%}
@@ -50,6 +56,16 @@
 {%- set sign = body | regex_findall(signoff, ignorecase=True) -%}
 {%- if sign -%}{%- set body = body | regex_replace(signoff, '', ignorecase=True) -%}{%- endif -%}
 {%- set by = (sign[0] | trim | replace('\n', ', ')) if sign else a.sender -%}
+{#- Upcoming events get a Google Calendar link (all-day, prefilled). -#}
+{%- set cal = '' -%}
+{%- if ev_ts and ev_ts >= as_timestamp(today_at()) -%}
+{%- set cal = 'https://calendar.google.com/calendar/render?' ~ {
+  'action': 'TEMPLATE',
+  'text': title ~ (' (' ~ tag ~ ')' if tag else ''),
+  'dates': ev_ts | timestamp_custom('%Y%m%d') ~ '/' ~ (ev_ts + 86400) | timestamp_custom('%Y%m%d'),
+  'details': body[:800] ~ ('\n\nFrom ' ~ by if by else ''),
+} | urlencode -%}
+{%- endif -%}
 {%- set body = body | regex_replace('(https?://[^ <>"\n]+)', '<a href="\\g<1>" target="_blank">\\g<1></a>')
   | regex_replace('\n{2,}', '<br><br>') | replace('\n', '<br>') -%}
 {%- set files = a.get('files') or [] -%}
@@ -60,6 +76,7 @@
 {%- for f in files if f.get('image') %}<br><br><img src="{{ f.url }}" alt="{{ f.name }}" width="100%">{% endfor %}
 {%- for f in files if not f.get('image') %}<br><br><ha-icon icon="mdi:paperclip"></ha-icon> <a href="{{ f.url }}" target="_blank">{{ f.name }}</a>{% endfor %}
 {%- if missing %}<br><br><ha-icon icon="mdi:paperclip"></ha-icon> {{ missing | join(', ') }} (open in MCAS){% endif %}
+{%- if cal %}<br><br><font color="#ff8a65"><ha-icon icon="mdi:calendar-plus"></ha-icon></font> <a href="{{ cal }}" target="_blank">Add to Google Calendar</a>{% endif %}
 {%- if by %}<br><br><font color="grey"><sub>From {{ by }}</sub></font>{% endif %}</blockquote></details></td><td valign="top" align="right" width="44"><font color="grey" size="2">{{ time }}</font></td></tr>
 {%- endmacro -%}
 
