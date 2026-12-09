@@ -30,9 +30,10 @@ def build(prefix: str, digest_only: list[str]) -> dict:
     legend = {
         "type": "markdown",
         "content": (
-            '<font color="grey"><sub><ha-icon icon="mdi:bell-ring-outline"></ha-icon> notifies · '
-            '<ha-icon icon="mdi:newspaper-variant-outline"></ha-icon> evening digest · '
-            '<ha-icon icon="mdi:bell-off-outline"></ha-icon> no alert, folded under Other</sub></font>'
+            '<sub><font color="#ffb300"><ha-icon icon="mdi:bell-ring-outline"></ha-icon></font> notifies · '
+            '<font color="#64b5f6"><ha-icon icon="mdi:newspaper-variant-outline"></ha-icon></font> evening digest · '
+            '<font color="grey"><ha-icon icon="mdi:bell-off-outline"></ha-icon></font> no alert, folded under Other · '
+            '<font color="#ff8a65"><ha-icon icon="mdi:calendar"></ha-icon></font> event date</sub>'
         ),
     }
     return {

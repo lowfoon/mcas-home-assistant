@@ -5,6 +5,10 @@
 {%- from 'school_route.jinja' import school_route -%}
 {%- set items = state_attr('SENSOR', 'ATTR') or [] -%}
 {%- set icons = {'notify': 'mdi:bell-ring-outline', 'digest': 'mdi:newspaper-variant-outline', 'ignore': 'mdi:bell-off-outline'} -%}
+{%- set tints = {'notify': '#ffb300', 'digest': '#64b5f6', 'ignore': 'grey'} -%}
+{#- Each child keeps one colour, in alphabetical order of everyone listed. -#}
+{%- set kid_names = items | map(attribute='children', default=[]) | select | sum(start=[]) | unique | sort | list -%}
+{%- set kid_tints = ['#26a69a', '#ec407a', '#ab47bc', '#8d6e63'] -%}
 {%- set today = now().strftime('%Y-%m-%d') -%}
 {%- set yesterday = (now() - timedelta(days=1)).strftime('%Y-%m-%d') -%}
 {%- set week_ago = as_timestamp(today_at()) - 6 * 86400 -%}
@@ -37,9 +41,9 @@
 {%- endif -%}
 {%- set title = title[:1] | upper ~ title[1:] -%}
 {%- set time = when | timestamp_custom('%H:%M') | replace('00:00', '') if when else '' -%}
-{%- set meta = [((day_name(when) ~ ' ') if show_day else '') ~ time]
-  + ([kids[0]] if 'KIND' == 'announcement' and kids | count == 1 else [])
-  + (['Reminder'] if reminder else []) + ([on] if on else []) -%}
+{%- set event = on or (as_timestamp(a.event_date, 0) | timestamp_custom('%a %-d %b') if a.get('event_date') else '') -%}
+{%- set meta = ([day_name(when)] if show_day else []) + (['Reminder'] if reminder else []) -%}
+{%- set tag = kids[0] if 'KIND' == 'announcement' and kids | count == 1 else '' -%}
 {#- Body: drop the greeting and the regards sign-off (its signer becomes "From"). -#}
 {%- set body = (a.get('text') or a.get('preview') or '') | trim -%}
 {%- set body = body | regex_replace('^(Dear|Good (morning|afternoon|evening)|Hello|Hi)[ ,!][^\n]*\n+', '', ignorecase=True) -%}
@@ -50,12 +54,13 @@
   | regex_replace('\n{2,}', '<br><br>') | replace('\n', '<br>') -%}
 {%- set files = a.get('files') or [] -%}
 {%- set missing = (a.get('attachments') or []) | reject('in', files | map(attribute='name') | list) | list -%}
-<tr><td valign="top" width="32">{{ '<font color="grey">' if quiet }}<ha-icon icon="{{ icons[route] }}"></ha-icon>{{ '</font>' if quiet }}</td><td><details><summary>{{ '<font color="grey">' ~ title ~ '</font>' if quiet else '<b>' ~ title ~ '</b>' }}<br><font color="grey"><sub>{{ meta | reject('eq', '') | join(' · ') }}</sub></font></summary>{{ body }}
+<tr><td valign="top" width="28"><font color="{{ tints[route] }}"><ha-icon icon="{{ icons[route] }}"></ha-icon></font></td><td><details><summary>{{ '<font color="grey">' ~ title ~ '</font>' if quiet else '<b>' ~ title ~ '</b>' }}
+{%- if tag %} <font color="{{ kid_tints[kid_names.index(tag) % kid_tints | count] }}">{{ tag }}</font>{% endif %}
+{%- if meta or event %}<br><sub>{% if meta %}<font color="grey">{{ meta | join(' · ') }}</font>{% endif %}{% if meta and event %} · {% endif %}{% if event %}<font color="#ff8a65"><ha-icon icon="mdi:calendar"></ha-icon> {{ event }}</font>{% endif %}</sub>{% endif %}</summary><blockquote>{{ body }}
 {%- for f in files if f.get('image') %}<br><br><img src="{{ f.url }}" alt="{{ f.name }}" width="100%">{% endfor %}
 {%- for f in files if not f.get('image') %}<br><br><ha-icon icon="mdi:paperclip"></ha-icon> <a href="{{ f.url }}" target="_blank">{{ f.name }}</a>{% endfor %}
 {%- if missing %}<br><br><ha-icon icon="mdi:paperclip"></ha-icon> {{ missing | join(', ') }} (open in MCAS){% endif %}
-{%- if a.get('event_date') %}<br><br><ha-icon icon="mdi:calendar"></ha-icon> {{ as_timestamp(a.event_date, 0) | timestamp_custom('%A %-d %B') }}{% endif %}
-{%- if by %}<br><br><font color="grey"><sub>From {{ by }}</sub></font>{% endif %}<br>&nbsp;</details></td></tr>
+{%- if by %}<br><br><font color="grey"><sub>From {{ by }}</sub></font>{% endif %}</blockquote></details></td><td valign="top" align="right" width="44"><font color="grey" size="2">{{ time }}</font></td></tr>
 {%- endmacro -%}
 
 {%- set ns = namespace(day=None, main=0, other=[]) -%}
@@ -68,7 +73,7 @@
 {%- set when = as_timestamp(a.date, 0) -%}
 {%- set day = when | timestamp_custom('%Y-%m-%d') if when else '' -%}
 {%- if day != ns.day -%}
-{{ '</table>\n\n' if ns.day is not none }}<h4>{{ day_name(when) }}</h4>
+{{ '</table>\n\n' if ns.day is not none }}<h4><font color="grey">{{ day_name(when) | upper }}</font></h4>
 
 <table width="100%">
 {% set ns.day = day -%}
@@ -82,7 +87,7 @@ Nothing important right now.
 {%- endif -%}
 {%- if ns.other %}
 
-<table width="100%"><tr><td valign="top" width="32"><font color="grey"><ha-icon icon="mdi:bell-off-outline"></ha-icon></font></td><td><details><summary><font color="grey">Other announcements ({{ ns.other | count }})</font></summary><table width="100%">
+<table width="100%"><tr><td valign="top" width="28"><font color="grey"><ha-icon icon="mdi:bell-off-outline"></ha-icon></font></td><td colspan="2"><details><summary><font color="grey">Other announcements ({{ ns.other | count }})</font></summary><table width="100%">
 {%- for a in ns.other %}
 {{ row(a, 'ignore', true) }}
 {%- endfor %}
