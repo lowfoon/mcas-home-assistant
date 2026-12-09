@@ -1,0 +1,34 @@
+{#- "Add to Google Calendar" links for MCAS items, shared by the School
+    dashboard and the evening digest. Copy to your custom_templates/ folder.
+
+    school_event_date(title, event_date): the item's date as YYYY-MM-DD, from
+      event_date if set, else a date at the end of the title ("... on Thursday
+      10th December"). Title dates carry no year, so the nearest year is used.
+    school_calendar_link(title, day, details): a Google Calendar link that
+      opens a prefilled all-day event on `day`; nothing is saved until Save. -#}
+
+{%- macro school_event_date(title, event_date='') -%}
+{%- set months = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'] -%}
+{%- set tail = '((?:mon|tues|wednes|thurs|fri|satur|sun)day)? *([0-9]{1,2})(?:st|nd|rd|th)? +(' ~ months | join('|') ~ ')(?: +[0-9]{4})? *$' -%}
+{%- set found = (title or '') | regex_findall(tail, ignorecase=True) -%}
+{%- if event_date -%}
+{{ as_timestamp(event_date, 0) | timestamp_custom('%Y-%m-%d') if as_timestamp(event_date, 0) else '' }}
+{%- elif found -%}
+{%- set m = months.index(found[0][2] | lower) + 1 -%}
+{%- set y = now().year + (1 if m < now().month - 6 else -1 if m > now().month + 6 else 0) -%}
+{%- set ts = as_timestamp(strptime(y ~ '-' ~ m ~ '-' ~ found[0][1], '%Y-%m-%d'), 0) -%}
+{{ ts | timestamp_custom('%Y-%m-%d') if ts else '' }}
+{%- endif -%}
+{%- endmacro -%}
+
+{%- macro school_calendar_link(title, day, details='') -%}
+{%- set ts = as_timestamp(strptime(day, '%Y-%m-%d'), 0) if day else 0 -%}
+{%- if ts -%}
+https://calendar.google.com/calendar/render?{{ {
+  'action': 'TEMPLATE',
+  'text': title,
+  'dates': ts | timestamp_custom('%Y%m%d') ~ '/' ~ (ts + 97200) | timestamp_custom('%Y%m%d'),
+  'details': (details or '')[:800],
+} | urlencode }}
+{%- endif -%}
+{%- endmacro -%}

@@ -83,6 +83,8 @@ automation:
                   title: "{{ item_title }}"
                   who: "{{ who }}"
                   event_date: "{{ trigger.event.data.get('event_date') or '' }}"
+                  text: "{{ (trigger.event.data.get('text') or '')[:400] }}"
+                  sender: "{{ trigger.event.data.get('sender') or '' }}"
       - event: mcas_school_message_routed
         event_data:
           route: "{{ route }}"
@@ -112,4 +114,21 @@ automation:
             group: school
             tag: mcas_digest
             url: /dashboard-school/announcements
+            # Up to 4 "Add to calendar" buttons (long-press the notification),
+            # one per item with an upcoming date. See school_calendar.jinja.
+            actions: >-
+              {% from 'school_calendar.jinja' import school_event_date, school_calendar_link %}
+              {% set ns = namespace(out=[]) %}
+              {% for i in items %}
+                {% set day = school_event_date(i.title, i.get('event_date') or '') %}
+                {% if day and day >= now().strftime('%Y-%m-%d') and ns.out | count < 4 %}
+                  {% set name = i.title ~ (' ' ~ i.who if i.who else '') %}
+                  {% set ns.out = ns.out + [{
+                    'action': 'URI',
+                    'title': '📅 ' ~ (i.title[:40] ~ ('…' if i.title | length > 40 else '')),
+                    'uri': school_calendar_link(name, day, (i.get('text') or '') ~ ('\n\nFrom ' ~ i.sender if i.get('sender') else '')),
+                  }] %}
+                {% endif %}
+              {% endfor %}
+              {{ ns.out }}
       - event: mcas_school_digest_clear
